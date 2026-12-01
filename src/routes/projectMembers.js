@@ -6,9 +6,11 @@ const pool = require('../db');
 router.post('/api/projects/:id/members', async (req, res) => {
     try {
         const { id } = req.params;
-        const { user_id } = req.body;
+        const { user_id, role } = req.body;
+        const papelNovo = role || 'member';
         const projetoId = Number(id);
         const usuarioId = Number(user_id);
+
         if (
             !Number.isInteger(projetoId) ||
             projetoId <= 0 ||
@@ -20,11 +22,46 @@ router.post('/api/projects/:id/members', async (req, res) => {
             });
         }
 
+        if (!['member', 'vice_leader'].includes(papelNovo)) {
+            return res.status(400).json({
+                erro: 'Papel inválido para inclusão de membro.'
+            });
+        }
+
+        const permissao = await pool.query(
+            `SELECT role
+            FROM project_members
+            WHERE project_id = $1
+            AND user_id = $2`,
+            [projetoId, req.session.userId]
+        );
+
+        if (permissao.rows.length === 0) {
+            return res.status(403).json({
+                erro: 'Você não participa deste projeto.'
+            });
+        }
+
+        const papelSolicitante = permissao.rows[0].role;
+
+        if (papelSolicitante !== 'leader' &&
+            papelSolicitante !== 'vice_leader') {
+            return res.status(403).json({
+                erro: 'Você não tem permissão para gerenciar membros.'
+            });
+        }
+
+        if (papelNovo === 'vice_leader' && papelSolicitante !== 'leader') {
+            return res.status(403).json({
+                erro: 'Somente o líder pode nomear vice-líderes.'
+            });
+        }
+
         const resultado = await pool.query(
-            `INSERT INTO project_members (project_id, user_id)
-             VALUES ($1, $2)
-             RETURNING *`,
-            [projetoId, usuarioId]
+            `INSERT INTO project_members (project_id, user_id, role)
+            VALUES ($1, $2, $3)
+            RETURNING *`,
+            [projetoId, usuarioId, papelNovo]
         );
 
         res.status(201).json(resultado.rows[0]);
@@ -60,11 +97,26 @@ router.get('/api/projects/:id/members', async (req, res) => {
                 erro: 'ID do projeto inválido.'
             });
         }
+
+        const permissao = await pool.query(
+            `SELECT 1
+            FROM project_members
+            WHERE project_id = $1
+            AND user_id = $2`,
+            [projetoId, req.session.userId]
+        );
+
+        if (permissao.rows.length === 0) {
+            return res.status(403).json({
+                erro: 'Você não participa deste projeto.'
+            });
+        }
         const resultado = await pool.query(
             `SELECT
                 users.id,
                 users.name,
                 users.email,
+                project_members.role,
                 project_members.joined_at
              FROM project_members
              INNER JOIN users
@@ -98,6 +150,54 @@ router.delete('/api/projects/:id/members/:userId', async (req, res) => {
         ) {
             return res.status(400).json({
                 erro: 'IDs do projeto e do usuário inválidos.'
+            });
+        }
+
+        const permissao = await pool.query(
+            `SELECT user_id, role
+            FROM project_members
+            WHERE project_id = $1
+            AND user_id IN ($2, $3)`,
+            [projetoId, req.session.userId, usuarioId]
+        );
+
+        const solicitante = permissao.rows.find(
+            membro => membro.user_id === req.session.userId
+        );
+
+        const membroRemovido = permissao.rows.find(
+            membro => membro.user_id === usuarioId
+        );
+
+        if (!solicitante) {
+            return res.status(403).json({
+                erro: 'Você não participa deste projeto.'
+            });
+        }
+        if (
+            solicitante.role !== 'leader' &&
+            solicitante.role !== 'vice_leader'
+        ) {
+            return res.status(403).json({
+                erro: 'Você não tem permissão para remover membros.'
+            });
+        }
+        if (!membroRemovido) {
+            return res.status(404).json({
+                erro: 'Membro não encontrado neste projeto.'
+            });
+        }
+        if (membroRemovido.role === 'leader') {
+            return res.status(403).json({
+                erro: 'O líder do projeto não pode ser removido.'
+            });
+        }
+        if (
+            solicitante.role === 'vice_leader' &&
+            membroRemovido.role === 'vice_leader'
+        ) {
+            return res.status(403).json({
+                erro: 'Vice-líderes não podem remover outros vice-líderes.'
             });
         }
 

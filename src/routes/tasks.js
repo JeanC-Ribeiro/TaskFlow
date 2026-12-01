@@ -18,10 +18,16 @@ router.get('/api/tasks', async (req, res) => {
             FROM tasks
             INNER JOIN users
                 ON tasks.user_id = users.id
-            INNER JOIN projects
+                        INNER JOIN projects
                 ON tasks.project_id = projects.id
+            WHERE EXISTS (
+                SELECT 1
+                FROM project_members
+                WHERE project_members.project_id = tasks.project_id
+                  AND project_members.user_id = $1
+            )
             ORDER BY tasks.id
-        `);
+               `, [req.session.userId]);
 
         res.json(resultado.rows);
 
@@ -68,6 +74,33 @@ router.post('/api/tasks', async (req, res) => {
                 erro: 'Status inválido. Utilize: Pendente, Em andamento ou Concluída.'
             });
         }
+        const membro = await pool.query(
+            `SELECT 1
+            FROM project_members
+            WHERE project_id = $1
+            AND user_id = $2`,
+            [projetoId, req.session.userId]
+        );
+
+        if (membro.rows.length === 0) {
+            return res.status(403).json({
+                erro: 'Você não participa deste projeto e não pode cadastrar tarefas nele.'
+            });
+        }
+
+        const responsavel = await pool.query(
+            `SELECT 1
+            FROM project_members
+            WHERE project_id = $1
+            AND user_id = $2`,
+            [projetoId, usuarioId]
+        );
+
+        if (responsavel.rows.length === 0) {
+            return res.status(400).json({
+                erro: 'O responsável selecionado não participa deste projeto.'
+            });
+        }
         const resultado = await pool.query(
             `INSERT INTO tasks (title, description, user_id, project_id, status)
              VALUES ($1, $2, $3, $4, $5)
@@ -101,6 +134,7 @@ router.put('/api/tasks/:id', async (req, res) => {
             return res.status(400).json({
                 erro: 'ID da tarefa inválido.'
             });
+
         }
         const tituloLimpo = typeof title === 'string' ? title.trim() : '';
         const usuarioId = Number(user_id);
@@ -126,6 +160,47 @@ router.put('/api/tasks/:id', async (req, res) => {
         if (tituloLimpo.length > 150) {
             return res.status(400).json({
                 erro: 'O título deve ter no máximo 150 caracteres.'
+            });
+        }
+        const tarefaAtual = await pool.query(
+            `SELECT tasks.id
+             FROM tasks
+             INNER JOIN project_members
+             ON tasks.project_id = project_members.project_id
+             WHERE tasks.id = $1
+             AND project_members.user_id = $2`,
+            [tarefaId, req.session.userId]
+        );
+
+        if (tarefaAtual.rows.length === 0) {
+            return res.status(403).json({
+                erro: 'Você não tem permissão para editar esta tarefa.'
+            });
+        }
+        const membroDestino = await pool.query(
+            `SELECT 1
+            FROM project_members
+            WHERE project_id = $1
+            AND user_id = $2`,
+            [projetoId, req.session.userId]
+        );
+
+        if (membroDestino.rows.length === 0) {
+            return res.status(403).json({
+                erro: 'Você não participa do projeto de destino e não pode transferir esta tarefa para ele.'
+            });
+        }
+        const responsavel = await pool.query(
+            `SELECT 1
+            FROM project_members
+            WHERE project_id = $1
+            AND user_id = $2`,
+            [projetoId, usuarioId]
+        );
+
+        if (responsavel.rows.length === 0) {
+            return res.status(400).json({
+                erro: 'O responsável selecionado não participa deste projeto.'
             });
         }
         const statusPermitidos = ['Pendente', 'Em andamento', 'Concluída'];
@@ -175,7 +250,21 @@ router.delete('/api/tasks/:id', async (req, res) => {
                 erro: 'ID da tarefa inválido.'
             });
         }
+        const tarefaAtual = await pool.query(
+            `SELECT tasks.id
+            FROM tasks
+            INNER JOIN project_members
+            ON tasks.project_id = project_members.project_id
+            WHERE tasks.id = $1
+            AND project_members.user_id = $2`,
+            [tarefaId, req.session.userId]
+        );
 
+        if (tarefaAtual.rows.length === 0) {
+            return res.status(403).json({
+                erro: 'Você não tem permissão para excluir esta tarefa.'
+            });
+        }
         const resultado = await pool.query(
             'DELETE FROM tasks WHERE id = $1 RETURNING *',
             [tarefaId]

@@ -5,6 +5,7 @@ const projectsRoutes = require('./routes/projects');
 const tasksRoutes = require('./routes/tasks');
 const projectMembersRoutes = require('./routes/projectMembers');
 const authRoutes = require('./routes/auth');
+const verificarAutenticacao = require('./middleware/authMiddleware');
 const session = require('express-session');
 const pgSession = require('connect-pg-simple')(session);
 const app = express();
@@ -31,6 +32,7 @@ app.use(session({
 
 app.use(express.static('public'));
 app.use(authRoutes);
+app.use('/api', verificarAutenticacao);
 app.use(usersRoutes);
 app.use(projectsRoutes);
 app.use(tasksRoutes);

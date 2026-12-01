@@ -88,7 +88,6 @@ async function carregarProjetos() {
 }
 
 
-carregarProjetos();
 
 async function carregarTarefas() {
     try {
@@ -458,7 +457,7 @@ botaoLimparFiltros.addEventListener('click', () => {
     aplicarFiltros();
 });
 
-carregarTarefas();
+
 
 const formularioTarefa = document.getElementById('form-tarefa');
 let tarefaEmEdicao = null;
@@ -669,7 +668,7 @@ async function carregarListaUsuarios() {
 }
 
 
-carregarListaUsuarios();
+
 formularioTarefa.addEventListener('submit', async function (event) {
     event.preventDefault();
     const estavaEditando = Boolean(tarefaEmEdicao);
@@ -790,7 +789,6 @@ async function carregarUsuarios() {
     }
 }
 
-carregarUsuarios();
 
 async function carregarProjetosFormulario() {
     try {
@@ -821,5 +819,104 @@ async function carregarProjetosFormulario() {
     }
 }
 
+async function inicializarDashboard() {
+    await carregarProjetos();
+    await carregarTarefas();
+    await carregarListaUsuarios();
+    await carregarUsuarios();
+    await carregarProjetosFormulario();
+}
 
-carregarProjetosFormulario();
+async function verificarSessao() {
+    const telaLogin = document.getElementById('tela-login');
+    const dashboard = document.getElementById('dashboard');
+
+    try {
+        const resposta = await fetch('/api/auth/me');
+
+        if (!resposta.ok) {
+            telaLogin.hidden = false;
+            dashboard.hidden = true;
+            return;
+        }
+
+        telaLogin.hidden = true;
+        dashboard.hidden = false;
+
+        await inicializarDashboard();
+
+    } catch (erro) {
+        console.error('Erro ao verificar sessão:', erro);
+
+        telaLogin.hidden = false;
+        dashboard.hidden = true;
+    }
+}
+
+
+const formularioLogin = document.getElementById('form-login');
+
+formularioLogin.addEventListener('submit', async (evento) => {
+    evento.preventDefault();
+
+    const email = document.getElementById('email-login').value.trim();
+    const senha = document.getElementById('senha-login').value;
+
+    try {
+        const resposta = await fetch('/api/auth/login', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                email,
+                password: senha
+            })
+        });
+
+        const dados = await resposta.json();
+
+        if (!resposta.ok) {
+            alert(dados.erro || 'Não foi possível realizar o login.');
+            return;
+        }
+
+        document.getElementById('tela-login').hidden = true;
+        document.getElementById('dashboard').hidden = false;
+
+        formularioLogin.reset();
+
+        await inicializarDashboard();
+
+    } catch (erro) {
+        console.error('Erro ao realizar login:', erro);
+        alert('Erro de conexão com o servidor.');
+    }
+});
+
+
+const botaoLogout = document.getElementById('botao-logout');
+
+botaoLogout.addEventListener('click', async () => {
+    try {
+        const resposta = await fetch('/api/auth/logout', {
+            method: 'POST'
+        });
+
+        if (!resposta.ok) {
+            alert('Não foi possível encerrar a sessão.');
+            return;
+        }
+
+        document.getElementById('dashboard').hidden = true;
+        document.getElementById('tela-login').hidden = false;
+
+        formularioLogin.reset();
+
+    } catch (erro) {
+        console.error('Erro ao encerrar sessão:', erro);
+        alert('Erro de conexão ao tentar sair.');
+    }
+});
+
+verificarSessao();

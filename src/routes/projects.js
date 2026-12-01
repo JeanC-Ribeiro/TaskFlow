@@ -4,11 +4,19 @@ const pool = require('../db');
 
 router.get('/api/projects', async (req, res) => {
     try {
-        const resultado = await pool.query(`
-            SELECT id, name, description, created_at
-            FROM projects
-            ORDER BY id
-        `);
+        const resultado = await pool.query(
+            `SELECT
+            projects.id,
+            projects.name,
+            projects.description,
+            projects.created_at
+        FROM projects
+        INNER JOIN project_members
+            ON projects.id = project_members.project_id
+        WHERE project_members.user_id = $1
+        ORDER BY projects.id`,
+            [req.session.userId]
+        );
 
         res.json(resultado.rows);
 
@@ -41,14 +49,37 @@ router.post('/api/projects', async (req, res) => {
                 erro: 'O nome do projeto deve ter no máximo 150 caracteres.'
             });
         }
-        const resultado = await pool.query(
-            `INSERT INTO projects (name, description)
-             VALUES ($1, $2)
-             RETURNING *`,
-            [nomeLimpo, description]
-        );
+        const client = await pool.connect();
 
-        res.status(201).json(resultado.rows[0]);
+        try {
+            await client.query('BEGIN');
+
+            const resultado = await client.query(
+                `INSERT INTO projects (name, description)
+         VALUES ($1, $2)
+         RETURNING *`,
+                [nomeLimpo, description]
+            );
+
+            const projetoId = resultado.rows[0].id;
+
+            await client.query(
+                `INSERT INTO project_members (project_id, user_id, role)
+         VALUES ($1, $2, 'leader')`,
+                [projetoId, req.session.userId]
+            );
+
+            await client.query('COMMIT');
+
+            res.status(201).json(resultado.rows[0]);
+
+        } catch (erro) {
+            await client.query('ROLLBACK');
+            throw erro;
+
+        } finally {
+            client.release();
+        }
 
     } catch (erro) {
         console.error(erro);
@@ -70,7 +101,27 @@ router.put('/api/projects/:id', async (req, res) => {
                 erro: 'ID do projeto inválido.'
             });
         }
+        const permissao = await pool.query(
+            `SELECT project_members.role
+            FROM projects
+            LEFT JOIN project_members
+            ON projects.id = project_members.project_id
+            AND project_members.user_id = $2
+            WHERE projects.id = $1`,
+            [projetoId, req.session.userId]
+        );
 
+        if (permissao.rows.length === 0) {
+            return res.status(404).json({
+                erro: 'Projeto não encontrado.'
+            });
+        }
+
+        if (permissao.rows[0].role !== 'leader') {
+            return res.status(403).json({
+                erro: 'Somente o líder pode editar este projeto.'
+            });
+        }
         const nomeLimpo = typeof name === 'string' ? name.trim() : '';
         if (description !== undefined && typeof description !== 'string') {
             return res.status(400).json({
@@ -123,7 +174,27 @@ router.delete('/api/projects/:id', async (req, res) => {
                 erro: 'ID do projeto inválido.'
             });
         }
+        const permissao = await pool.query(
+            `SELECT project_members.role
+            FROM projects
+            LEFT JOIN project_members
+            ON projects.id = project_members.project_id
+            AND project_members.user_id = $2
+            WHERE projects.id = $1`,
+            [projetoId, req.session.userId]
+        );
 
+        if (permissao.rows.length === 0) {
+            return res.status(404).json({
+                erro: 'Projeto não encontrado.'
+            });
+        }
+
+        if (permissao.rows[0].role !== 'leader') {
+            return res.status(403).json({
+                erro: 'Somente o líder pode excluir este projeto.'
+            });
+        }
         const resultado = await pool.query(
             'DELETE FROM projects WHERE id = $1 RETURNING *',
             [projetoId]

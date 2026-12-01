@@ -198,4 +198,24 @@ router.get('/api/auth/me', async (req, res) => {
     }
 });
 
+
+router.post('/api/auth/logout', (req, res) => {
+    req.session.destroy((erro) => {
+        if (erro) {
+            console.error(erro);
+
+            return res.status(500).json({
+                erro: 'Erro ao encerrar a sessão.'
+            });
+        }
+
+        res.clearCookie('connect.sid');
+
+        res.status(200).json({
+            mensagem: 'Logout realizado com sucesso!'
+        });
+    });
+});
+
+
 module.exports = router;
